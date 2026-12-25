@@ -13,11 +13,16 @@ export function parseAmount(text) {
 }
 
 // Totals per payer, cost per head, and what each person still owes or is owed.
-export function summarize(people, expenses) {
+// `guests` is the event's own number of participants (0 = count the people listed).
+// Participants nobody listed covers become one extra row, `others`, so that their
+// part of the cost is not pushed onto the people who are listed.
+export function summarize(listed, expenses, guests = 0) {
+  const covered = listed.reduce((sum, p) => sum + p.heads, 0);
+  const people = guests > covered ? [...listed, { id: 'others', name: '', heads: guests - covered, others: true }] : listed;
   const paid = new Map(people.map(p => [p.id, 0]));
   for (const x of expenses) paid.set(x.paidBy, (paid.get(x.paidBy) || 0) + x.amount);
   const total = expenses.reduce((sum, x) => sum + x.amount, 0);
-  const heads = people.reduce((sum, p) => sum + p.heads, 0);
+  const heads = Math.max(guests, covered);
 
   // Round each share down, then hand the leftover cents to the largest remainders,
   // so the shares always add up to the total exactly.
@@ -31,8 +36,9 @@ export function summarize(people, expenses) {
     if (r.heads) { r.share++; left--; }
   }
   for (const r of rows) { r.balance = heads ? r.paid - r.share : 0; delete r.rest; }
-  rows.sort((a, b) => b.paid - a.paid || a.name.localeCompare(b.name));
-  return { total, heads, perHead: heads ? total / heads : null, people: rows };
+  rows.sort((a, b) => !!a.others - !!b.others || b.paid - a.paid || a.name.localeCompare(b.name));
+  const split = guests || covered;
+  return { total, covered, heads: split, perHead: split ? total / split : null, people: rows };
 }
 
 // A short list of payments that brings every balance to zero.

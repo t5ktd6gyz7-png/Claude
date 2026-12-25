@@ -20,7 +20,7 @@ button,.btn{font:inherit;font-weight:600;min-height:44px;padding:8px 18px;border
 button:hover{filter:brightness(.95)}button:disabled{opacity:.6;cursor:default}
 button.plain{background:none;color:var(--link);padding-inline:10px}
 .band button.plain{color:#fff;box-shadow:inset 0 0 0 1.5px #ffffff8c}
-:focus-visible{outline:3px solid light-dark(#2a1215,#ffdf6b);outline-offset:2px}.band :focus-visible{outline-color:#fff}
+:focus-visible{outline:3px solid light-dark(#2a1215,#ffdf6b);outline-offset:2px}.band :focus-visible{outline-color:#fff}.ticket :focus-visible{outline-color:#2a1215}
 
 .hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,470px);gap:32px;align-items:center}
 .hero .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
@@ -35,6 +35,8 @@ button.plain{background:none;color:var(--link);padding-inline:10px}
 .ticket div+div b{font-size:22px;letter-spacing:0}
 .ticket p{font-size:16px}
 
+.ticket button{background:none;color:inherit;padding:0 4px;min-height:32px;text-decoration:underline;font-size:16px}
+.warn{padding:12px 14px;border-radius:10px;background:light-dark(#fff3c4,#43331a);margin-bottom:8px}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:48px;padding-block:36px 72px;align-items:start}
 .head{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;margin-bottom:8px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;width:100%;text-align:left;background:none;color:inherit;font-weight:400;border-radius:0;padding:12px 0;border-bottom:1px solid var(--line)}

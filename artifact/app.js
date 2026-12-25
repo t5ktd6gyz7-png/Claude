@@ -1,6 +1,6 @@
 // The app as a Claude artifact: same screens as public/app.js, with the data in
 // the artifact's own shared database instead of on a server.
-//   events/<id>    { name, date, currency, createdAt }
+//   events/<id>    { name, date, currency, guests, createdAt }   guests = participants, 0 if not set
 //   people/<id>    { event, name, heads, uid }   uid = their Claude id here, when known
 //   expenses/<id>  { event, description, amount (cents), spentOn, paidBy, addedBy, createdAt }
 import { parseAmount, settle, summarize } from './split.js';
@@ -30,7 +30,7 @@ const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const whole = (v, min, max) => (Number.isSafeInteger(v) && v >= min && v <= max ? v : min);
 const isDay = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(new Date(v + 'T12:00:00'));
 const clean = {
-  events: d => ({ name: str(d.name, 80) || 'Untitled event', date: isDay(d.date) ? d.date : '', currency: /^[A-Z]{3}$/.test(d.currency) ? d.currency : 'USD', createdAt: whole(d.createdAt, 0, 9e15) }),
+  events: d => ({ name: str(d.name, 80) || 'Untitled event', date: isDay(d.date) ? d.date : '', currency: /^[A-Z]{3}$/.test(d.currency) ? d.currency : 'USD', guests: whole(d.guests, 0, 9999), createdAt: whole(d.createdAt, 0, 9e15) }),
   people: d => ({ event: str(d.event, 60), name: str(d.name, 60) || 'Someone', heads: whole(d.heads, 0, 99), uid: str(d.uid, 200) }),
   expenses: d => ({ event: str(d.event, 60), description: str(d.description, 120) || 'Expense', amount: whole(d.amount, 0, 1e13), spentOn: isDay(d.spentOn) ? d.spentOn : '', paidBy: str(d.paidBy, 60), addedBy: str(d.addedBy, 60), createdAt: whole(d.createdAt, 0, 9e15) }),
 };
@@ -120,7 +120,7 @@ function renderHome(missing) {
       ${readOnly ? '' : '<br><button data-act="event" data-key="new">New event</button>'}</div></header>
     <div class="wrap" style="padding-block:36px 72px"><h2>Events</h2>
       ${list.length ? `<ul>${list.map(e => {
-        const s = summarize(e.people, e.expenses);
+        const s = summarize(e.people, e.expenses, e.guests);
         return `<li><a class="row" style="color:inherit;text-decoration:none" href="#event-${esc(e.id)}" data-key="${esc(e.id)}"><b>${esc(e.name)}</b><span class="n">${esc(money(s.total, e.currency))}</span>
           <small>${e.date ? esc(day(e.date, { dateStyle: 'medium' })) : 'No date'}</small><small class="n">${s.heads ? `${esc(money(s.perHead, e.currency))} per person` : ''}</small></a></li>`;
       }).join('')}</ul>` : `<p class="empty">No events yet.${readOnly ? '' : ' Create the first one, then invite people from the Share menu. Make them Editors so they can add expenses.'}</p>`}
@@ -129,7 +129,7 @@ function renderHome(missing) {
 
 function renderEvent() {
   if (only && !ev.people.some(p => p.id === only)) only = null;
-  const s = summarize(ev.people, ev.expenses), pay = settle(s.people), mine = me();
+  const s = summarize(ev.people, ev.expenses, ev.guests), pay = settle(s.people), mine = me();
   const list = only ? ev.expenses.filter(x => x.paidBy === only) : ev.expenses;
   const most = Math.max(1, ...s.people.map(p => p.paid));
   const perHead = s.perHead === null ? '–' : money(s.perHead);
@@ -141,20 +141,21 @@ function renderEvent() {
         <p class="sub">${ev.date ? esc(day(ev.date, { dateStyle: 'full' })) + '<br>' : ''}${readOnly ? 'You can view this event but not change it' : mine ? `You're ${esc(mine.name)}` : "You haven't joined yet"}</p>
         ${readOnly ? '' : `<div class="acts"><button data-act="expense" data-key="add">Add expense</button><button class="plain" data-act="who" data-key="who">${mine ? 'Not you?' : 'Join'}</button></div>`}
       </div>
-      <div class="ticket"><div><p>Ticket per person</p><b class="${perHead.length > 10 ? 'long' : ''}">${esc(perHead)}</b><p>split between ${plural(s.heads, 'person', 'people')}</p></div>
+      <div class="ticket"><div><p>Ticket per person</p><b class="${perHead.length > 10 ? 'long' : ''}">${esc(perHead)}</b><p>split between ${plural(s.heads, 'participant', 'participants')}${readOnly ? '' : ` <button data-act="event" data-id="edit" data-key="guests" aria-label="${ev.guests ? 'Change' : 'Set'} the number of participants">${ev.guests ? 'Change' : 'Set number'}</button>`}</p></div>
         <div><p>Total spent</p><b>${esc(money(s.total))}</b></div></div></div>
     </div></header>
     <div class="wrap cols">
       <section><div class="head"><h2>Who paid</h2>${readOnly ? '' : '<button class="plain" data-act="person" data-key="person">Add person</button>'}</div>
         ${s.people.length ? '' : '<p class="empty">Nobody has joined yet.</p>'}
-        <ul>${s.people.map(p => `<li class="person ${only === p.id ? 'on' : ''}">
+        ${ev.guests && s.covered > ev.guests ? `<p class="warn">The people listed cover ${s.covered} participants, but this event is set to ${ev.guests}. Correct one of them so the amounts owed match the ticket.</p>` : ''}
+        <ul>${s.people.map(p => p.others ? `<li class="row"><b>${plural(p.heads, 'other participant', 'other participants')}</b><span class="n"></span><small>Not covered by anyone listed</small><small class="n ${p.share ? 'down' : ''}">${p.share ? `${p.heads === 1 ? 'owes' : 'owe'} ${esc(money(p.share))}` : ''}</small></li>` : `<li class="person ${only === p.id ? 'on' : ''}">
           <button class="row" data-act="filter" data-id="${esc(p.id)}" data-key="f${esc(p.id)}" aria-pressed="${only === p.id}">
             <b>${esc(p.name)}</b><span class="n">${esc(money(p.paid))}</span>
             <span class="bar"><i style="width:${(p.paid / most) * 100}%"></i></span>
             <small>${p.heads === 1 ? 'Covers 1 person' : p.heads ? `Covers ${p.heads} people` : 'Not in the split'}</small>
             <small class="n ${p.balance > 0 ? 'up' : p.balance < 0 ? 'down' : ''}">${p.balance > 0 ? `is owed ${esc(money(p.balance))}` : p.balance < 0 ? `owes ${esc(money(-p.balance))}` : s.total ? 'even' : ''}</small>
           </button>${readOnly || p.gone ? '' : `<button class="plain" data-act="person" data-id="${esc(p.id)}" data-key="p${esc(p.id)}" aria-label="Edit ${esc(p.name)}">Edit</button>`}</li>`).join('')}</ul>
-        ${pay.length ? `<div class="settle"><h2>To settle up</h2><ul>${pay.map(t => `<li><span>${esc(nameOf(t.from))} pays ${esc(nameOf(t.to))}</span><b>${esc(money(t.amount))}</b></li>`).join('')}</ul></div>` : ''}
+        ${pay.length ? `<div class="settle"><h2>To settle up</h2><ul>${pay.map(t => `<li><span>${t.from === 'others' ? (s.heads - s.covered === 1 ? 'The other participant pays' : `The other ${s.heads - s.covered} participants pay`) : `${esc(nameOf(t.from))} pays`} ${esc(nameOf(t.to))}</span><b>${esc(money(t.amount))}</b></li>`).join('')}</ul></div>` : ''}
       </section>
       <section class="log"><div class="head"><h2>${only ? `Paid by ${esc(nameOf(only))}` : 'Expenses'}</h2>${only ? '<button class="plain" data-act="all" data-key="all">Show all</button>' : `<span class="note">${ev.expenses.length || ''}</span>`}</div>
         ${list.length ? `<ul>${list.map(x => `<li><button class="row" ${readOnly ? 'disabled style="opacity:1"' : ''} data-act="expense" data-id="${esc(x.id)}" data-key="x${esc(x.id)}">
@@ -187,6 +188,7 @@ dialog.addEventListener('close', () => { if (dialog.open) return; form = null; d
 
 const required = (v, label) => { const s = v.trim(); if (!s) throw new Error(`${label} is required.`); return s; };
 const headcount = v => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 99) throw new Error('People covered must be between 0 and 99.'); return n; };
+const guestCount = v => { const n = Number(v || 0); if (!Number.isInteger(n) || n < 0 || n > 9999) throw new Error('Participants must be a whole number up to 9999.'); return n; };
 function personName(v, except) {
   const name = required(v, 'Name');
   if (ev.people.some(p => p.id !== except && !p.gone && p.name.toLowerCase() === name.toLowerCase())) throw new Error(`${name} is already on this event.`);
@@ -202,10 +204,11 @@ const forms = {
       ${nameField('e-name', 'Event', e?.name ?? '', 80, 'Christmas Eve')}
       <div class="two"><label>Date (optional)<input id="e-date" name="date" type="date" value="${esc(e?.date ?? '')}"></label>
       <label>Currency<select id="e-currency" name="currency">${[...new Set([cur, ...CURRENCIES])].map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>
+      <label>Number of participants (optional)<input id="e-guests" name="guests" type="number" inputmode="numeric" min="1" max="9999" value="${e?.guests || ''}"><small>Everyone sharing the cost, whether or not they use this app. Leave it empty to count only the people listed.</small></label>
       ${e ? '<p class="note">Changing the currency relabels the amounts. It doesn\'t convert them.</p>'
           : `<label>Your name<input id="e-me" name="me" required maxlength="60" autocomplete="name" value="${esc(local.get('name') || '')}"></label>`}`,
     e ? 'Save' : 'Create event', async f => {
-      const data = { name: required(f.name, 'Event name'), date: f.date, currency: f.currency };
+      const data = { name: required(f.name, 'Event name'), date: f.date, currency: f.currency, guests: guestCount(f.guests) };
       if (e) await edit(`events/${e.id}`, data);
       else {
         const name = required(f.me, 'Your name'), eid = newId(), pid = newId();
@@ -217,11 +220,11 @@ const forms = {
       dialog.close();
     }, e && (async () => {
       // Only the event itself goes: its people and expenses stay, so Undo brings everything back.
-      const { name, date, currency, createdAt } = e;
+      const { name, date, currency, guests, createdAt } = e;
       await remove(`events/${e.id}`);
       dialog.close();
       location.hash = 'home';
-      say(`${name} deleted`, 'Undo', () => save(`events/${e.id}`, { name, date, currency, createdAt }));
+      say(`${name} deleted`, 'Undo', () => save(`events/${e.id}`, { name, date, currency, guests, createdAt }));
     }), 'Delete event');
   },
 

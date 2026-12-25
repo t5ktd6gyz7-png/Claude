@@ -21,6 +21,22 @@ test('shares follow people covered and add up to the cent', () => {
   assert.deepEqual(left, { a: 0, b: 0, c: 0 });
 });
 
+test('a set number of participants drives the ticket, and unlisted ones owe their part', () => {
+  const people = [{ id: 'a', name: 'Ana', heads: 1 }, { id: 'b', name: 'Beto', heads: 2 }];
+  const s = summarize(people, [{ paidBy: 'a', amount: 1001 }], 10);
+  assert.equal(s.heads, 10);
+  assert.equal(s.perHead, 100.1);
+  const others = s.people.at(-1);
+  assert.equal(others.heads, 7);
+  assert.equal(s.people.reduce((n, p) => n + p.share, 0), 1001);
+  assert.equal(s.people.reduce((n, p) => n + p.balance, 0), 0);
+  assert.equal(settle(s.people).find(t => t.from === 'others').amount, others.share);
+  const over = summarize(people, [{ paidBy: 'a', amount: 900 }], 2);
+  assert.equal(over.perHead, 450);
+  assert.equal(over.covered, 3);
+  assert.equal(over.people.length, 2);
+});
+
 test('nobody in the split gives no cost per person', () => {
   const s = summarize([{ id: 'a', name: 'Ana', heads: 0 }], [{ paidBy: 'a', amount: 500 }]);
   assert.equal(s.perHead, null);
