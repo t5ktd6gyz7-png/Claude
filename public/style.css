@@ -47,6 +47,9 @@ button.plain{background:none;color:var(--link);padding-inline:10px}
 .bar i{display:block;height:100%;background:light-dark(#c62a2a,#ff7d70);border-radius:5px}
 .person{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-bottom:1px solid var(--line)}
 .person .row{border:0}.person.on{background:light-dark(#fff3c4,#43331a);box-shadow:-10px 0 0 light-dark(#fff3c4,#43331a)}
+label.tick{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-height:44px;padding-bottom:8px;cursor:pointer}
+.tick input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:light-dark(#1d6b3c,#8bd6a4)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .settle{margin-top:34px}.settle li{padding:10px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
 .settle b{white-space:nowrap}
 .empty{padding:26px 0;color:var(--soft)}

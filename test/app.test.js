@@ -37,6 +37,15 @@ test('a set number of participants drives the ticket, and unlisted ones owe thei
   assert.equal(over.people.length, 2);
 });
 
+test('a recorded payment clears the debt, and a later expense reopens only the difference', () => {
+  const people = [{ id: 'a', name: 'Ana', heads: 1 }, { id: 'b', name: 'Beto', heads: 1, settled: [{ to: 'a', amount: 500 }] }];
+  const first = [{ paidBy: 'a', amount: 1000 }];
+  const s = summarize(people, first);
+  assert.equal(s.total, 1000);
+  assert.deepEqual(s.people.map(p => p.balance), [0, 0]);
+  assert.deepEqual(settle(summarize(people, [...first, { paidBy: 'a', amount: 200 }]).people), [{ from: 'b', to: 'a', amount: 100 }]);
+});
+
 test('nobody in the split gives no cost per person', () => {
   const s = summarize([{ id: 'a', name: 'Ana', heads: 0 }], [{ paidBy: 'a', amount: 500 }]);
   assert.equal(s.perHead, null);

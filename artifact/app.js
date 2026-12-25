@@ -1,7 +1,8 @@
 // The app as a Claude artifact: same screens as public/app.js, with the data in
 // the artifact's own shared database instead of on a server.
 //   events/<id>    { name, date, currency, guests, createdAt }   guests = participants, 0 if not set
-//   people/<id>    { event, name, heads, uid }   uid = their Claude id here, when known
+//   people/<id>    { event, name, heads, uid, settled }   uid = their Claude id here, when known;
+//                    settled = [{ to, amount }], what they handed over to pay their share
 //   expenses/<id>  { event, description, amount (cents), spentOn, paidBy, addedBy, createdAt }
 import { parseAmount, settle, summarize } from './split.js';
 
@@ -31,7 +32,8 @@ const whole = (v, min, max) => (Number.isSafeInteger(v) && v >= min && v <= max 
 const isDay = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(new Date(v + 'T12:00:00'));
 const clean = {
   events: d => ({ name: str(d.name, 80) || 'Untitled event', date: isDay(d.date) ? d.date : '', currency: /^[A-Z]{3}$/.test(d.currency) ? d.currency : 'USD', guests: whole(d.guests, 0, 9999), createdAt: whole(d.createdAt, 0, 9e15) }),
-  people: d => ({ event: str(d.event, 60), name: str(d.name, 60) || 'Someone', heads: whole(d.heads, 0, 99), uid: str(d.uid, 200) }),
+  people: d => ({ event: str(d.event, 60), name: str(d.name, 60) || 'Someone', heads: whole(d.heads, 0, 99), uid: str(d.uid, 200),
+    settled: (Array.isArray(d.settled) ? d.settled : []).slice(0, 100).map(t => ({ to: str(t?.to, 60), amount: whole(t?.amount, 0, 1e13) })).filter(t => t.amount) }),
   expenses: d => ({ event: str(d.event, 60), description: str(d.description, 120) || 'Expense', amount: whole(d.amount, 0, 1e13), spentOn: isDay(d.spentOn) ? d.spentOn : '', paidBy: str(d.paidBy, 60), addedBy: str(d.addedBy, 60), createdAt: whole(d.createdAt, 0, 9e15) }),
 };
 function load(id) {
@@ -67,7 +69,12 @@ async function save(path, data) {
   if (!raw[name].some(x => x.id === id)) raw[name] = [...raw[name], { ...clean[name](data), id }];
   render();
 }
-const edit = (path, data) => write(() => db.doc(path).update(data));
+async function edit(path, data) {
+  await write(() => db.doc(path).update(data));
+  const [name, id] = path.split('/');
+  raw[name] = raw[name].map(x => (x.id === id ? { ...clean[name]({ ...x, ...data }), id } : x));
+  render();
+}
 const remove = path => write(() => db.doc(path).delete());
 
 /* ---------- Small helpers ---------- */
@@ -148,14 +155,15 @@ function renderEvent() {
       <section><div class="head"><h2>Who paid</h2>${readOnly ? '' : '<button class="plain" data-act="person" data-key="person">Add person</button>'}</div>
         ${s.people.length ? '' : '<p class="empty">Nobody has joined yet.</p>'}
         ${ev.guests && s.covered > ev.guests ? `<p class="warn">The people listed cover ${s.covered} participants, but this event is set to ${ev.guests}. Correct one of them so the amounts owed match the ticket.</p>` : ''}
-        <ul>${s.people.map(p => p.others ? `<li class="row"><b>${plural(p.heads, 'other participant', 'other participants')}</b><span class="n"></span><small>Not covered by anyone listed</small><small class="n ${p.share ? 'down' : ''}">${p.share ? `${p.heads === 1 ? 'owes' : 'owe'} ${esc(money(p.share))}` : ''}</small></li>` : `<li class="person ${only === p.id ? 'on' : ''}">
+        <ul>${s.people.map(p => p.others ? `<li class="row"><b>${plural(p.heads, 'other participant', 'other participants')}</b><span class="n"></span><small>Add them by name to tick who has paid</small><small class="n ${p.share ? 'down' : ''}">${p.share ? `${p.heads === 1 ? 'owes' : 'owe'} ${esc(money(p.share))}` : ''}</small></li>` : `<li class="person ${only === p.id ? 'on' : ''}">
           <button class="row" data-act="filter" data-id="${esc(p.id)}" data-key="f${esc(p.id)}" aria-pressed="${only === p.id}">
             <b>${esc(p.name)}</b><span class="n">${esc(money(p.paid))}</span>
             <span class="bar"><i style="width:${(p.paid / most) * 100}%"></i></span>
             <small>${p.heads === 1 ? 'Covers 1 person' : p.heads ? `Covers ${p.heads} people` : 'Not in the split'}</small>
-            <small class="n ${p.balance > 0 ? 'up' : p.balance < 0 ? 'down' : ''}">${p.balance > 0 ? `is owed ${esc(money(p.balance))}` : p.balance < 0 ? `owes ${esc(money(-p.balance))}` : s.total ? 'even' : ''}</small>
-          </button>${readOnly || p.gone ? '' : `<button class="plain" data-act="person" data-id="${esc(p.id)}" data-key="p${esc(p.id)}" aria-label="Edit ${esc(p.name)}">Edit</button>`}</li>`).join('')}</ul>
-        ${pay.length ? `<div class="settle"><h2>To settle up</h2><ul>${pay.map(t => `<li><span>${t.from === 'others' ? (s.heads - s.covered === 1 ? 'The other participant pays' : `The other ${s.heads - s.covered} participants pay`) : `${esc(nameOf(t.from))} pays`} ${esc(nameOf(t.to))}</span><b>${esc(money(t.amount))}</b></li>`).join('')}</ul></div>` : ''}
+            <small class="n ${p.balance > 0 ? 'up' : p.balance < 0 ? 'down' : ''}">${p.balance > 0 ? `is owed ${esc(money(p.balance))}` : p.balance < 0 ? `owes ${esc(money(-p.balance))}` : p.settled?.length ? 'settled up' : s.total ? 'even' : ''}</small>
+          </button>${readOnly || p.gone ? '' : `<button class="plain" data-act="person" data-id="${esc(p.id)}" data-key="p${esc(p.id)}" aria-label="Edit ${esc(p.name)}">Edit</button>`}${p.balance < 0 || p.settled?.length ? `
+          <label class="tick"><input type="checkbox" data-paid="${esc(p.id)}" data-key="c${esc(p.id)}" ${p.balance >= 0 ? 'checked' : ''} ${readOnly ? 'disabled' : ''}><span>Paid their share${p.settled?.length ? ` <small>${esc(money(p.settled.reduce((n, t) => n + t.amount, 0)))} so far</small>` : ''}<span class="sr">: ${esc(p.name)}</span></span></label>` : ''}</li>`).join('')}</ul>
+        ${pay.length ? `<div class="settle"><h2>To settle up</h2><ul>${pay.map(t => `<li><span>${t.from === 'others' ? (s.heads - s.covered === 1 ? 'The other participant pays' : `The other ${s.heads - s.covered} participants pay`) : `${esc(nameOf(t.from))} pays`} ${esc(nameOf(t.to))}</span><b>${esc(money(t.amount))}</b></li>`).join('')}</ul></div>` : s.people.some(p => p.settled?.length) ? '<div class="settle"><h2>Everyone has settled up</h2></div>' : ''}
       </section>
       <section class="log"><div class="head"><h2>${only ? `Paid by ${esc(nameOf(only))}` : 'Expenses'}</h2>${only ? '<button class="plain" data-act="all" data-key="all">Show all</button>' : `<span class="note">${ev.expenses.length || ''}</span>`}</div>
         ${list.length ? `<ul>${list.map(x => `<li><button class="row" ${readOnly ? 'disabled style="opacity:1"' : ''} data-act="expense" data-id="${esc(x.id)}" data-key="x${esc(x.id)}">
@@ -254,6 +262,7 @@ const forms = {
         dialog.close();
       }, p && (async () => {
         if (ev.expenses.some(x => x.paidBy === id || x.addedBy === id)) throw new Error(`${p.name} has expenses here, so they can't be removed. Set the people they cover to 0 to leave them out of the split.`);
+        if (p.settled.length || ev.people.some(o => o.settled?.some(t => t.to === id))) throw new Error(`${p.name} is part of a payment already ticked as paid. Untick it first, then remove them.`);
         const { name, heads } = p, event = ev.id;
         await remove(`people/${id}`);
         dialog.close();
@@ -295,6 +304,19 @@ view.addEventListener('click', e => {
   if (act === 'all') { only = null; render(); }
   else if (act === 'filter') { only = only === id ? null : id; render(); }
   else forms[act](id);
+});
+// Ticking records the payments this person still has to make right now, so a later
+// expense shows up as a new, smaller debt. Unticking forgets all their payments.
+view.addEventListener('change', async e => {
+  const box = e.target.closest('[data-paid]');
+  if (!box) return;
+  const id = box.dataset.paid, person = ev.people.find(p => p.id === id);
+  const due = settle(summarize(ev.people, ev.expenses, ev.guests).people).filter(t => t.from === id);
+  const settled = box.checked ? [...person.settled, ...due.map(({ to, amount }) => ({ to, amount }))] : [];
+  box.disabled = true;
+  try { await edit(`people/${id}`, { settled }); }
+  catch (x) { say(x.message); render(); return; }
+  box.disabled = false;
 });
 addEventListener('hashchange', () => { only = null; if (dialog.open) dialog.close(); render(); scrollTo(0, 0); });
 

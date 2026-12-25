@@ -20,8 +20,8 @@ can't be recovered from the app.
 - **As a web server** (`server.js`, `public/`): no accounts needed, but it needs
   paid hosting. The rest of this page is about this version.
 
-The two versions keep separate data. Setting an event's number of participants is
-only in the artifact version.
+The two versions keep separate data. Setting an event's number of participants and
+ticking who has paid their share are only in the artifact version.
 
 ## Run it
 

@@ -16,6 +16,8 @@ export function parseAmount(text) {
 // `guests` is the event's own number of participants (0 = count the people listed).
 // Participants nobody listed covers become one extra row, `others`, so that their
 // part of the cost is not pushed onto the people who are listed.
+// A person's `settled` lists what they already handed over, [{ to, amount }]: it moves
+// money between two people, so it changes balances but never the total or the ticket.
 export function summarize(listed, expenses, guests = 0) {
   const covered = listed.reduce((sum, p) => sum + p.heads, 0);
   const people = guests > covered ? [...listed, { id: 'others', name: '', heads: guests - covered, others: true }] : listed;
@@ -36,6 +38,12 @@ export function summarize(listed, expenses, guests = 0) {
     if (r.heads) { r.share++; left--; }
   }
   for (const r of rows) { r.balance = heads ? r.paid - r.share : 0; delete r.rest; }
+  for (const r of rows) {
+    for (const t of r.settled || []) {
+      const to = rows.find(x => x.id === t.to);
+      if (to) { r.balance += t.amount; to.balance -= t.amount; }
+    }
+  }
   rows.sort((a, b) => !!a.others - !!b.others || b.paid - a.paid || a.name.localeCompare(b.name));
   const split = guests || covered;
   return { total, covered, heads: split, perHead: split ? total / split : null, people: rows };
