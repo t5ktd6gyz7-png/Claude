@@ -1,0 +1,16 @@
+# Render Blueprint: one web service, with a disk that keeps the expenses.
+services:
+  - type: web
+    name: event-expenses
+    runtime: docker
+    # No `plan` line: Render then uses its smallest paid instance.
+    # The free one can't have a disk, so it would lose all the data.
+    region: oregon # or ohio, virginia, frankfurt, singapore. Choose before the first deploy.
+    healthCheckPath: /
+    envVars:
+      - key: DB_PATH
+        value: /data/expenses.db
+    disk:
+      name: expenses-data
+      mountPath: /data # must match the folder in DB_PATH
+      sizeGB: 1 # can be increased later, never reduced

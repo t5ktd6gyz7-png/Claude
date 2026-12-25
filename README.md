@@ -24,7 +24,14 @@ Needs Node 22.13 or later. There is nothing to install.
 | `PORT`    | `3000`             | Port to listen on       |
 | `DB_PATH` | `data/expenses.db` | Where the data is saved |
 
-## Put it online
+## Put it online with Render
+
+`render.yaml` sets up the service and its disk. In the Render dashboard, choose
+New > Blueprint, connect this repository, pick the branch and apply. Later pushes
+to that branch deploy automatically. This uses a paid instance, because free
+ones can't keep a disk. Don't delete the service or its disk: the expenses are on it.
+
+## Other hosts
 
 Use any host that runs a Dockerfile **and offers a persistent disk**. Mount the
 disk at `/data`; without it, all expenses are lost on each redeploy. Run a single
