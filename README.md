@@ -1,0 +1,36 @@
+# Event expenses
+
+Record what everyone spends on an event (a birthday, Christmas Eve) and see the
+total, who paid what, and the ticket per person.
+
+- Create an event and send its invite link. People open it, give their name and add expenses. No accounts.
+- Ticket per person = total spent ÷ people in the split. Each person can cover several people (a family of four) or none.
+- Each expense records who paid and who added it. Tap a person to see only what they paid.
+- "To settle up" lists who should pay whom.
+
+**Access:** anyone with an event's link can see and edit that event, and names are
+taken on trust. Links are long and random, so they can't be guessed. Lost links
+can't be recovered from the app.
+
+## Run it
+
+Needs Node 22.13 or later. There is nothing to install.
+
+    npm start        # http://localhost:3000
+    npm test
+
+| Variable  | Default            |                         |
+| --------- | ------------------ | ----------------------- |
+| `PORT`    | `3000`             | Port to listen on       |
+| `DB_PATH` | `data/expenses.db` | Where the data is saved |
+
+## Put it online
+
+Use any host that runs a Dockerfile **and offers a persistent disk**. Mount the
+disk at `/data`; without it, all expenses are lost on each redeploy. Run a single
+instance, and serve it over HTTPS.
+
+    docker build -t event-expenses .
+    docker run -p 3000:3000 -v event-expenses:/data event-expenses
+
+Back up by copying the database while the app is stopped.
