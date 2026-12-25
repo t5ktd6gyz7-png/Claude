@@ -1,8 +1,9 @@
-@font-face{font-family:Familjen;src:url(/font.woff2) format("woff2");font-weight:400 700;font-display:swap}
+@font-face{font-family:Familjen;src:url(font.woff2) format("woff2");font-weight:400 700;font-display:swap}
 :root{color-scheme:light dark;
   --bg:light-dark(#fff,#1b1213);--ink:light-dark(#2a1215,#f7eae6);--soft:light-dark(#75585b,#c2a5a3);
   --line:light-dark(#ecdcd9,#40292b);--red:light-dark(#c62a2a,#8e1d22);--link:light-dark(#b32020,#ff9b8f);
   --yellow:#ffdf6b;--field:light-dark(#fff,#291b1d);--good:light-dark(#1d6b3c,#8bd6a4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Familjen,system-ui,sans-serif;overflow-x:clip;overflow-wrap:anywhere}

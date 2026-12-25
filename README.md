@@ -12,6 +12,16 @@ total, who paid what, and the ticket per person.
 taken on trust. Links are long and random, so they can't be guessed. Lost links
 can't be recovered from the app.
 
+## Two ways to run it
+
+- **As a Claude artifact** (`artifact/`): free, no server. Everyone who adds expenses
+  needs a Claude account and Editor access, and sees every event in the app. The
+  published files are `artifact/*` plus `split.js`, `style.css` and `font.woff2` from `public/`.
+- **As a web server** (`server.js`, `public/`): no accounts needed, but it needs
+  paid hosting. The rest of this page is about this version.
+
+The two versions keep separate data.
+
 ## Run it
 
 Needs Node 22.13 or later. There is nothing to install.
