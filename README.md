@@ -52,3 +52,18 @@ instance, and serve it over HTTPS.
     docker run -p 3000:3000 -v event-expenses:/data event-expenses
 
 Back up by copying the database while the app is stopped.
+
+# Investment tracker
+
+A separate app in `investments/`, published as a Claude artifact. It records the
+amount invested, expenses, interest, dividends, other income, sales and current
+values, and shows the net gain, ROI and yearly return.
+
+- ROI = (sales + income + value still held − invested − expenses) ÷ (invested + expenses).
+- Yearly return is money-weighted (XIRR), shown once there is a year of history.
+- Until a value is entered, an investment counts at what it cost. Values are typed in, not fetched.
+- Currencies are never added together or converted.
+
+The published files are everything in `investments/`; it needs the `db`, `user` and
+`downloads` capabilities. The maths is in `portfolio.js`, tested by `npm test`. The
+data is in the artifact, not in this repository, and anyone the artifact is shared with can read it.
