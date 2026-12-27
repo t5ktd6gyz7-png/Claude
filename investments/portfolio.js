@@ -29,14 +29,24 @@ export const byDate = (a, b) => a.date.localeCompare(b.date) || a.createdAt - b.
 
 // What is still held, walking the entries in order. Buying adds at cost, noting a
 // value replaces it, and a sale leaves whatever was entered as left (0 = sold it all).
+// Also splits the cost, to tell capital gain from sales (realised) from the gain on
+// what is still held (unrealised). A partial sale uses up the same share of the cost
+// as its share of the value, unless the entry says what the part sold had cost.
+// Expenses are not part of the cost here; they are counted on their own.
 export function holding(entries) {
-  let value = 0, valuedOn = null, closed = false;
+  let value = 0, valuedOn = null, closed = false, cost = 0;
+  const sales = [];
   for (const x of [...entries].sort(byDate)) {
-    if (x.kind === 'buy') { value += x.amount; closed = false; }
+    if (x.kind === 'buy') { value += x.amount; cost += x.amount; closed = false; }
     else if (x.kind === 'value') { value = x.amount; valuedOn = x.date; closed = false; }
-    else if (x.kind === 'sale') { value = x.left; valuedOn = x.date; closed = !x.left; }
+    else if (x.kind === 'sale') {
+      const used = !x.left ? cost : Math.min(cost, x.cost ?? Math.round(cost * (x.amount / (x.amount + x.left))));
+      sales.push({ entry: x, cost: used, gain: x.amount - used });
+      cost -= used; value = x.left; valuedOn = x.date; closed = !x.left;
+    }
   }
-  return { value, valuedOn, closed };
+  const realised = sales.reduce((n, s) => n + s.gain, 0), unrealised = value - cost;
+  return { value, valuedOn, closed, cost, sales, realised, unrealised, capital: realised + unrealised };
 }
 
 // Adds up entries and the value still held.
@@ -74,13 +84,17 @@ export function annualReturn(entries, value, today) {
   return (lo + hi) / 2;
 }
 
-// Interest, dividends and other income collected in each calendar year, newest first.
-export function incomeByYear(entries) {
+// Income collected and capital gain realised in each calendar year, newest first.
+// Takes investments as [{ entries, s: summarize(entries) }].
+export function byYear(investments) {
   const years = {};
-  for (const x of entries) {
-    if (!['interest', 'dividend', 'other'].includes(x.kind)) continue;
-    const y = years[x.date.slice(0, 4)] ??= { year: x.date.slice(0, 4), interest: 0, dividend: 0, other: 0, total: 0 };
-    y[x.kind] += x.amount; y.total += x.amount;
+  const add = (date, key, amount) => {
+    const year = date.slice(0, 4), y = years[year] ??= { year, interest: 0, dividend: 0, other: 0, realised: 0, total: 0 };
+    y[key] += amount; y.total += amount;
+  };
+  for (const { entries, s } of investments) {
+    for (const x of entries) if (['interest', 'dividend', 'other'].includes(x.kind)) add(x.date, x.kind, x.amount);
+    for (const x of s.sales) add(x.entry.date, 'realised', x.gain);
   }
   return Object.values(years).sort((a, b) => b.year.localeCompare(a.year));
 }
@@ -89,7 +103,9 @@ export function incomeByYear(entries) {
 export function toCsv(investments) {
   const text = v => `"${(/^[=+\-@\t\r]/.test(v) ? "'" : '') + v.replace(/"/g, '""')}"`;
   const num = c => (c / 100).toFixed(2);
-  const rows = investments.flatMap(i => [...i.entries].sort(byDate).map(x =>
-    [text(i.name), text(i.type), i.currency, x.date, text(KINDS[x.kind].label), num(x.amount), x.kind === 'sale' ? num(x.left) : '', text(x.note)].join(',')));
-  return ['Investment,Type,Currency,Date,Entry,Amount,Value left after sale,Note', ...rows].join('\r\n');
+  const rows = investments.flatMap(i => [...i.entries].sort(byDate).map(x => {
+    const sale = i.s.sales.find(s => s.entry === x);
+    return [text(i.name), text(i.type), i.currency, x.date, text(KINDS[x.kind].label), num(x.amount), sale ? num(x.left) : '', sale ? num(sale.cost) : '', sale ? num(sale.gain) : '', text(x.note)].join(',');
+  }));
+  return ['Investment,Type,Currency,Date,Entry,Amount,Value left after sale,Cost of what was sold,Capital gain,Note', ...rows].join('\r\n');
 }

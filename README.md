@@ -57,10 +57,12 @@ Back up by copying the database while the app is stopped.
 
 A separate app in `investments/`, published as a Claude artifact. It records the
 amount invested, expenses, interest, dividends, other income, sales and current
-values, and shows the net gain, ROI and yearly return.
+values, and shows the net gain, capital gain, ROI and yearly return.
 
 - ROI = (sales + income + value still held − invested − expenses) ÷ (invested + expenses).
 - Yearly return is money-weighted (XIRR), shown once there is a year of history.
+- Net gain = capital gain (from sales, plus on what is still held) + income − expenses.
+  A partial sale uses up the cost in proportion to the value sold, unless its cost is typed in.
 - Until a value is entered, an investment counts at what it cost. Values are typed in, not fetched.
 - Currencies are never added together or converted.
 

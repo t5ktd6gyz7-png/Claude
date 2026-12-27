@@ -47,6 +47,10 @@ dd{margin:0;font-size:24px;font-weight:600}
 .bar i:last-child{border-radius:0 4px 4px 0}
 .key{display:flex;flex-wrap:wrap;gap:2px 20px;list-style:none;margin:0;padding:0;font-size:14px}
 .key li::before{content:"";display:inline-block;width:10px;height:10px;margin-right:7px;background:var(--c)}
+@media(min-width:761px){.parts dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}}
+.parts{grid-column:1/-1;border-top:1px solid var(--soft);padding-top:18px}
+.parts dl{margin-top:10px}
+.parts dd{font-size:18px}
 .note{grid-column:1/-1;font-size:14px;color:var(--soft)}
 
 section{margin-top:44px}
@@ -60,7 +64,7 @@ ul.rows{list-style:none;margin:0;padding:0}
 .row b{font-weight:600;overflow-wrap:anywhere}
 a.row:hover,button.row:hover:enabled{background:var(--panel)}
 button.row:disabled{opacity:1}
-.inv{grid-template-columns:minmax(0,3fr) repeat(4,minmax(0,2fr))}
+.inv{grid-template-columns:minmax(0,3fr) repeat(5,minmax(0,2fr))}
 .inv span small{display:block}
 .inv strong{font-size:18px}
 .cols{font-size:14px;color:var(--soft);padding-block:0 8px}
@@ -94,6 +98,11 @@ label input:not([type=checkbox]),label select,label textarea{margin-top:5px;font
   .inv .wide{display:none}
   .entry{grid-template-columns:minmax(0,1fr) auto}
   .entry .when{grid-column:1/-1}
-  table{font-size:13px}
+  .stack thead{display:none}
+  .stack tr{display:block;padding:10px 0;border-top:1px solid var(--rule)}
+  .stack td{display:flex;justify-content:space-between;gap:16px;border:0;padding:3px 4px}
+  .stack td:first-child{font-weight:600}
+  .stack td::before{content:attr(data-l);color:var(--soft)}
+  .stack td:first-child::before{display:none}
   .tools,.tools input{width:100%}.tools select{flex:1}
 }

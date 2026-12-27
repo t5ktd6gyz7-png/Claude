@@ -1,9 +1,10 @@
 // Investment tracker, published as a Claude artifact. The data is in the artifact's
 // own database:
 //   investments/<id>  { name, type, currency, notes, createdAt }
-//   entries/<id>      { investment, kind, date, amount (cents), left (cents, sales only), note, createdAt }
+//   entries/<id>      { investment, kind, date, amount (cents), left (cents, sales only),
+//                      cost (cents or null, partial sales only: what the part sold had cost), note, createdAt }
 // See portfolio.js for the kinds of entry and all the maths.
-import { KINDS, byDate, incomeByYear, parseAmount, summarize, toCsv, totals } from './portfolio.js';
+import { KINDS, byDate, byYear, parseAmount, summarize, toCsv, totals } from './portfolio.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), dialog = $('#dialog'), toast = $('#toast');
@@ -33,7 +34,7 @@ const whole = v => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
 const isDay = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(new Date(v + 'T12:00:00'));
 const clean = {
   investments: d => ({ name: str(d.name, 80) || 'Untitled', type: str(d.type, 40) || 'Other', currency: /^[A-Z]{3}$/.test(d.currency) ? d.currency : 'USD', notes: str(d.notes, 2000), createdAt: whole(d.createdAt) }),
-  entries: d => ({ investment: str(d.investment, 60), kind: Object.hasOwn(KINDS, d.kind) ? d.kind : '', date: isDay(d.date) ? d.date : '', amount: whole(d.amount), left: whole(d.left), note: str(d.note, 200), createdAt: whole(d.createdAt) }),
+  entries: d => ({ investment: str(d.investment, 60), kind: Object.hasOwn(KINDS, d.kind) ? d.kind : '', date: isDay(d.date) ? d.date : '', amount: whole(d.amount), left: whole(d.left), cost: Number.isSafeInteger(d.cost) && d.cost >= 0 ? d.cost : null, note: str(d.note, 200), createdAt: whole(d.createdAt) }),
 };
 const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 function loadAll() {
@@ -139,22 +140,25 @@ function panel(s, cur, extra = '') {
       <p class="gain ${tone(s.gain)}">${esc(money(s.gain, cur, { signed: true, round: true }))}</p>
       <dl><div><dt>ROI</dt><dd>${esc(pct(s.roi))}</dd></div>
         <div><dt>Yearly return</dt><dd>${s.annual === null ? '–' : esc(pct(s.annual))}</dd></div>
+        <div><dt>Capital gain</dt><dd>${esc(money(s.capital, cur, { signed: true, round: true }))}</dd></div>
         ${extra}</dl></div>
     <div class="flow">
       ${bar('Money put in', s.putIn, [['Invested', s.buy, 'invested'], ['Expenses', s.expense, 'expenses']])}
       ${bar('Money back, plus what you still hold', s.gotBack, [['Value held', s.value, 'invested'], ['Sales', s.sale, 'sales'], ['Income', s.income, 'income']])}
     </div>
+    <div class="parts"><p>Where the ${s.gain < 0 ? 'net loss' : 'net gain'} comes from</p><dl>${[['Capital gain from sales', s.realised], ['Capital gain on what you hold', s.unrealised], ['Income', s.income], ['Expenses', -s.expense]]
+      .map(([label, v]) => `<div><dt>${label}</dt><dd class="${tone(v)}">${esc(money(v, cur, { signed: true }))}</dd></div>`).join('')}</dl></div>
     <p class="note">ROI is the net gain divided by everything you put in. ${s.annual === null ? 'The yearly return appears once there is a year of history.' : 'The yearly return also takes the date of each payment into account.'}</p></div>`;
 }
 
-const incomeTable = (entries, cur) => {
-  const years = incomeByYear(entries);
+const yearTable = (investments, cur) => {
+  const years = byYear(investments);
   if (!years.length) return '';
-  const cols = [['interest', 'Interest'], ['dividend', 'Dividends'], ['other', 'Rent and other']].filter(([k]) => years.some(y => y[k]));
+  const cols = [['interest', 'Interest'], ['dividend', 'Dividends'], ['other', 'Rent and other'], ['realised', 'Capital gain from sales']].filter(([k]) => years.some(y => y[k]));
   if (cols.length > 1) cols.push(['total', 'Total']);
-  return `<section><div class="head"><h2>Income by year</h2></div>
-    <table><thead><tr><th scope="col">Year</th>${cols.map(c => `<th scope="col">${c[1]}</th>`).join('')}</tr></thead>
-    <tbody>${years.map(y => `<tr><td>${esc(y.year)}</td>${cols.map(([k]) => `<td>${y[k] ? esc(money(y[k], cur)) : '–'}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`;
+  return `<section><div class="head"><h2>Income and sales gains by year</h2></div>
+    <table class="stack"><thead><tr><th scope="col">Year</th>${cols.map(c => `<th scope="col">${c[1]}</th>`).join('')}</tr></thead>
+    <tbody>${years.map(y => `<tr><td>${esc(y.year)}</td>${cols.map(([k]) => `<td data-l="${cols.find(c => c[0] === k)[1]}">${y[k] ? esc(money(y[k], cur)) : '–'}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`;
 };
 
 const option = (v, label, now) => `<option value="${esc(v)}" ${v === now ? 'selected' : ''}>${esc(label)}</option>`;
@@ -169,6 +173,7 @@ function shownCurrency() {
 function renderHome(missing) {
   const { used, cur } = shownCurrency();
   const mine = all.filter(i => i.currency === cur), entries = mine.flatMap(i => i.entries);
+  const sum = k => mine.reduce((n, i) => n + i.s[k], 0);
   const add = readOnly ? '' : '<button data-act="investment" data-key="new">Add investment</button>';
   view.innerHTML = `<div class="wrap"><header class="top"><h1>Investments</h1>
       ${used.length > 1 ? `<div class="tabs" role="group" aria-label="Currency">${used.map(c => `<button data-act="currency" data-id="${c}" data-key="c${c}" aria-pressed="${c === cur}">${c}</button>`).join('')}</div>` : ''}
@@ -176,15 +181,15 @@ function renderHome(missing) {
     ${missing ? '<p style="padding-bottom:16px">That investment was deleted. Here are the others.</p>' : ''}
     ${!all.length ? (confirmed.investments ? `<div class="sum" style="display:block"><h2>Start with your first investment</h2>
       <p class="empty" style="padding:12px 0 0">Enter what you paid and when. Then add expenses, interest, dividends and sales as they happen, and your gain and ROI stay up to date.<br>${add}</p></div>` : '<p id="status" role="status">Loading your investments…</p>')
-    : `${panel(totals(entries, mine.reduce((n, i) => n + i.s.value, 0), today()), cur)}
+    : `${panel({ ...totals(entries, sum('value'), today()), realised: sum('realised'), unrealised: sum('unrealised'), capital: sum('capital') }, cur)}
       <section><div class="head"><h2>Your investments</h2><div class="tools">
         ${mine.length > 5 ? `<input type="search" id="search" data-key="search" placeholder="Search" aria-label="Search investments" value="${esc(list.q)}">` : ''}
         <select id="show" data-key="show" aria-label="Show">${option('all', 'Open and sold', list.show)}${option('open', 'Open only', list.show)}${option('sold', 'Sold only', list.show)}</select>
         <select id="sort" data-key="sort" aria-label="Sort by">${option('value', 'Largest value', list.sort)}${option('gain', 'Largest gain', list.sort)}${option('roi', 'Highest ROI', list.sort)}${option('name', 'Name', list.sort)}</select>
       </div></div>
-      <div class="row inv cols" aria-hidden="true"><span>Name</span><span class="n">Put in</span><span class="n">Income</span><span class="n">Value or sales</span><span class="n">Net gain and ROI</span></div>
+      <div class="row inv cols" aria-hidden="true"><span>Name</span><span class="n">Put in</span><span class="n">Value or sales</span><span class="n">Income</span><span class="n">Capital gain</span><span class="n">Net gain and ROI</span></div>
       <ul class="rows" id="rows"></ul></section>
-      ${incomeTable(entries, cur)}
+      ${yearTable(mine, cur)}
       ${downloads ? '<section><div class="head"><p class="soft">All your entries, in every currency, for Excel or your accountant.</p><button class="plain" data-act="csv" data-key="csv">Download CSV</button></div></section>' : ''}`}</div>`;
   if (all.length) renderRows(mine);
 }
@@ -198,8 +203,9 @@ function renderRows(mine) {
     const s = i.s, m = (v, o) => esc(money(v, i.currency, { round: true, ...o }));
     return `<li><a class="row inv" href="#investment-${esc(i.id)}" data-key="i${esc(i.id)}">
       <span><b>${esc(i.name)}</b><small>${esc(i.type)}${s.closed ? ', sold' : ''}</small></span>
-      <span class="n wide">${m(s.putIn)}</span><span class="n wide">${s.income ? m(s.income) : '–'}</span>
+      <span class="n wide">${m(s.putIn)}</span>
       <span class="n wide">${m(s.closed ? s.sale : s.value)}<small>${s.closed ? 'sold' : s.valuedOn ? esc(day(s.valuedOn)) : 'at cost'}</small></span>
+      <span class="n wide">${s.income ? m(s.income) : '–'}</span><span class="n wide">${s.capital ? m(s.capital, { signed: true }) : '–'}</span>
       <span class="n"><strong class="${tone(s.gain)}">${m(s.gain, { signed: true })}</strong><small>${esc(pct(s.roi))}</small></span></a></li>`;
   }).join('') || '<li class="empty">Nothing matches.</li>';
 }
@@ -216,12 +222,13 @@ function renderOne(i) {
     <section><div class="head"><h2>Entries</h2>${readOnly ? '' : `<div class="acts" role="group" aria-label="Add an entry">${quick.map(([k, l]) => `<button class="plain" data-act="entry" data-id="new:${k}" data-key="q${k}">${l}</button>`).join('')}</div>`}</div>
       ${i.entries.length ? `<ul class="rows">${[...i.entries].sort(byDate).reverse().map(x => {
         const dir = KINDS[x.kind].dir;
-        const detail = [x.kind === 'sale' ? (x.left ? `${money(x.left, cur)} still held` : 'Sold everything') : '', x.note].filter(Boolean).join('. ');
+        const sale = s.sales.find(y => y.entry === x);
+        const detail = [sale ? `Capital gain ${money(sale.gain, cur, { signed: true })} on a cost of ${money(sale.cost, cur)}` : '', sale ? (x.left ? `${money(x.left, cur)} still held` : 'Sold everything') : '', x.note].filter(Boolean).join('. ');
         return `<li><button class="row entry" data-act="entry" data-id="${esc(x.id)}" data-key="x${esc(x.id)}" ${readOnly ? 'disabled' : ''}>
           <span class="soft when">${esc(day(x.date))}</span><span><b>${KINDS[x.kind].label}</b>${detail ? `<br><small>${esc(detail)}</small>` : ''}</span>
           <span class="n">${dir ? esc(money(dir * x.amount, cur, { signed: true })) : `<span class="soft">${esc(money(x.amount, cur))}</span>`}</span></button></li>`;
       }).join('')}</ul>` : '<p class="empty">No entries yet. Add the amount you invested to begin.</p>'}</section>
-    ${incomeTable(i.entries, cur)}</div>`;
+    ${yearTable([i], cur)}</div>`;
 }
 
 /* ---------- Forms, all in one dialog ---------- */
@@ -321,12 +328,14 @@ const forms = {
       + field('date', 'Date', dateInput(x?.date || today()))
       + `<label class="tick full" data-sale><input type="checkbox" id="everything" name="everything" ${x?.left ? '' : 'checked'}>I sold everything</label>`
       + field('left', 'Worth of what you still hold', amountInput(x?.left ? plain(x.left) : ''), '', 'full').replace('<label', '<label data-left')
+      + field('cost', 'What the part you sold had cost', amountInput(x?.left && x.cost !== null ? plain(x.cost) : ''), 'Optional: used for the capital gain. Left empty, it is worked out from the share you sold.', 'full').replace('<label', '<label data-left')
       + field('note', 'Note', `<input maxlength="200" autocomplete="off" value="${esc(x?.note || '')}">`, 'Optional', 'full'),
       x ? 'Save' : 'Add entry',
       async d => {
         const cents = amount(d.amount, 'Amount', { zero: d.kind === 'value' });
         const left = d.kind === 'sale' && !d.everything ? amount(d.left, 'Worth of what you still hold') : 0;
-        await save('entries', docId, { investment: i.id, kind: d.kind, date: date(d.date), amount: cents, left, note: d.note.trim(), createdAt: x?.createdAt ?? Date.now() });
+        const cost = left ? amount(d.cost, 'What the part you sold had cost', { optional: true, zero: true }) : null;
+        await save('entries', docId, { investment: i.id, kind: d.kind, date: date(d.date), amount: cents, left, cost, note: d.note.trim(), createdAt: x?.createdAt ?? Date.now() });
         dialog.close();
         render();
         say(x ? 'Entry saved.' : `${KINDS[d.kind].label} added.`);
@@ -341,7 +350,7 @@ const forms = {
     const sync = () => {
       const sale = f.elements.kind.value === 'sale';
       f.querySelector('[data-sale]').hidden = !sale;
-      f.querySelector('[data-left]').hidden = !sale || f.elements.everything.checked;
+      f.querySelectorAll('[data-left]').forEach(l => { l.hidden = !sale || f.elements.everything.checked; });
     };
     f.addEventListener('change', sync);
     sync();

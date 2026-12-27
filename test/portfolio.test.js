@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { annualReturn, incomeByYear, parseAmount, summarize, toCsv } from '../investments/portfolio.js';
+import { annualReturn, byYear, parseAmount, summarize, toCsv } from '../investments/portfolio.js';
 
 let n = 0;
 const e = (kind, date, amount, more) => ({ kind, date, amount, left: 0, note: '', createdAt: n++, ...more });
@@ -47,12 +47,25 @@ test('yearly return', () => {
   assert.equal(annualReturn([], 0, '2025-01-01'), null);
 });
 
-test('income is grouped by year', () => {
-  assert.deepEqual(incomeByYear([e('interest', '2024-12-31', 100), e('dividend', '2025-01-01', 50), e('interest', '2025-02-01', 7), e('sale', '2025-02-01', 900)]),
-    [{ year: '2025', interest: 7, dividend: 50, other: 0, total: 57 }, { year: '2024', interest: 100, dividend: 0, other: 0, total: 100 }]);
+test('capital gain is split between sales and what is still held', () => {
+  const half = [e('buy', '2024-01-01', 10000), e('expense', '2024-01-01', 500), e('sale', '2025-01-01', 6000, { left: 6000 }), e('value', '2025-06-01', 7000), e('interest', '2025-06-01', 300)];
+  const s = summarize(half, '2025-07-01');
+  assert.deepEqual([s.realised, s.unrealised, s.capital, s.cost], [1000, 2000, 3000, 5000]);
+  assert.equal(s.capital + s.income - s.expense, s.gain);
+  const own = summarize(half.map(x => (x.kind === 'sale' ? { ...x, cost: 4000 } : x)), '2025-07-01');
+  assert.deepEqual([own.realised, own.unrealised, own.gain], [2000, 1000, s.gain]);
+  const all = summarize([...half, e('sale', '2025-07-01', 4000)], '2025-07-01');
+  assert.deepEqual([all.realised, all.unrealised], [0, 0]);
+  assert.equal(summarize([e('buy', '2024-01-01', 10000), e('value', '2024-02-01', 0)], '2025-07-01').unrealised, -10000);
+});
+
+const inv = entries => ({ entries, s: summarize(entries, '2026-01-01') });
+test('income and sales gains are grouped by year', () => {
+  assert.deepEqual(byYear([inv([e('buy', '2024-01-01', 1000), e('interest', '2024-12-31', 100), e('dividend', '2025-01-01', 50), e('interest', '2025-02-01', 7), e('sale', '2025-02-01', 900)])]),
+    [{ year: '2025', interest: 7, dividend: 50, other: 0, realised: -100, total: -43 }, { year: '2024', interest: 100, dividend: 0, other: 0, realised: 0, total: 100 }]);
 });
 
 test('CSV keeps quotes and defuses formulas', () => {
-  const csv = toCsv([{ name: '=1+1', type: 'Bond "A"', currency: 'USD', entries: [e('buy', '2025-01-01', 150050)] }]);
-  assert.equal(csv.split('\r\n')[1], `"'=1+1","Bond ""A""",USD,2025-01-01,"Amount invested",1500.50,,""`);
+  const csv = toCsv([{ name: '=1+1', type: 'Bond "A"', currency: 'USD', ...inv([e('buy', '2025-01-01', 150050)]) }]);
+  assert.equal(csv.split('\r\n')[1], `"'=1+1","Bond ""A""",USD,2025-01-01,"Amount invested",1500.50,,,,""`);
 });
